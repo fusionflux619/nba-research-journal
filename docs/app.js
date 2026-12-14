@@ -124,7 +124,7 @@ async function start(){
  })
  if(!owner){
   $('#access').hidden=false
-  message.textContent='Use your journal email on each device.'
+  message.textContent='First visit? Open your Supabase invitation email. For future visits, enter the same email here.'
   $('#send').onclick=async()=>{
    const email=$('#email')
    if(!email.reportValidity())return
@@ -133,7 +133,16 @@ async function start(){
     const {error}=await db.auth.signInWithOtp({email:email.value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}})
     if(error)throw error
     message.textContent='Check your email. Open the sign-in link on this device.'
-   }catch{message.textContent='Could not send a sign-in link. Check your registered email or try again later.'}
+    }catch(err){
+    const errors={
+     otp_disabled:'Open your invitation email first. Sign-in links are for registered accounts.',
+     signup_disabled:'This journal requires an invitation. Check your invitation email.',
+     email_address_not_authorized:'Use the email linked to your Supabase organisation. The default email service restricts recipients.',
+     over_email_send_rate_limit:'Email limit reached. Wait before requesting another link.',
+     over_request_rate_limit:'Too many attempts. Wait a few minutes before trying again.'
+    }
+    message.textContent=errors[err.code]||('Could not send the link. '+(err.message||'Check your connection and try again.'))
+   }
    finally{$('#send').disabled=false}
   }
   return
