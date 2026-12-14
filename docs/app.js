@@ -124,15 +124,52 @@ async function start(){
  })
  if(!owner){
   $('#access').hidden=false
-  message.textContent='First visit? Open your Supabase invitation email. For future visits, enter the same email here.'
+  message.textContent='On your Home Screen? Copy the link from your own email and paste it below to stay in this app.'
+  $('#access').after(message)
+  message.insertAdjacentHTML('afterend', '<div style="margin-top:18px"><label>Sign-in link or email code<input type="text" id="proof" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" inputmode="text" placeholder="Paste link or enter code"></label><button class="primary" id="verify" style="margin:14px 0">Sign in here</button><p id="verifyNote" role="status"></p></div>')
+  const proof=$('#proof'),verify=$('#verify'),note=$('#verifyNote')
+  proof.onkeydown=e=>{if(e.key==='Enter')verify.click()}
+  verify.onclick=async()=>{
+   const raw=proof.value.trim()
+   let params
+   if(/^\d{6,10}$/.test(raw)){
+    if(!$('#email').reportValidity())return
+    params={type:'email',email:$('#email').value.trim(),token:raw}
+   }else{
+    try{
+     let u=new URL(raw)
+     if(u.protocol==='https:' && u.hostname.endsWith('.safelinks.protection.outlook.com'))u=new URL(u.searchParams.get('url'))
+     const hash=u.searchParams.get('token')
+     if(u.origin!==new URL(cfg.url).origin || u.pathname!=='/auth/v1/verify'||!['email','magiclink'].includes(u.searchParams.get('type'))||!hash||!/^[a-zA-Z0-9_-]{20,256}$/.test(hash))throw Error()
+     params={type:'email',token_hash:hash}
+    }catch{
+     proof.value=''
+     note.textContent='Copy the original sign-in link from your journal email, or enter the numeric code.'
+     return
+    }
+   }
+   proof.value=''
+   verify.disabled=true
+   $('#send').disabled=true
+   note.textContent='Signing in…'
+   try{
+    const {data,error}=await db.auth.verifyOtp(params)
+    if(error||!data?.session)throw Error()
+    location.reload()
+   }catch{
+    note.textContent='Sign-in failed. Check your connection and use the latest unused email. If you opened the link already, request a new one.'
+   }finally{verify.disabled=false;$('#send').disabled=false}
+  }
   $('#send').onclick=async()=>{
    const email=$('#email')
    if(!email.reportValidity())return
    $('#send').disabled=true
+   verify.disabled=true
+   note.textContent=''
    try{
     const {error}=await db.auth.signInWithOtp({email:email.value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}})
     if(error)throw error
-    message.textContent='Check your email. Open the sign-in link on this device.'
+    message.textContent='Email sent. To stay here, press and hold the link in your email, choose Copy Link, then paste it below.'
     }catch(err){
     const errors={
      otp_disabled:'Open your invitation email first. Sign-in links are for registered accounts.',
@@ -143,7 +180,7 @@ async function start(){
     }
     message.textContent=errors[err.code]||('Could not send the link. '+(err.message||'Check your connection and try again.'))
    }
-   finally{$('#send').disabled=false}
+   finally{$('#send').disabled=false;verify.disabled=false}
   }
   return
  }
